@@ -1,0 +1,13 @@
+{
+  "tflite_float32": {
+    "accuracy": 0.9293,
+    "f1": 0.8806,
+    "size_kb": 8.79
+  },
+  "tflite_int8": {
+    "accuracy": 0.9269,
+    "f1": 0.8765,
+    "size_kb": 7.27
+  },
+  "int8_agreement_with_keras": 0.9952
+}

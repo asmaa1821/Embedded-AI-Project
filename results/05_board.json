@@ -1,0 +1,11 @@
+{
+  "windows": 1668,
+  "accuracy": 0.9281,
+  "f1": 0.8783,
+  "agreement_with_pc_int8": 0.9952,
+  "inference_ms_mean": 8.161,
+  "inference_ms_max": 8.192,
+  "arena_used_kb": 2.22,
+  "model_kb": 7.27,
+  "total_seconds": 202.3
+}

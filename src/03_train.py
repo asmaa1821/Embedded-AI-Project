@@ -77,7 +77,7 @@ def main():
     history = model.fit(
         X_tr, y_tr,
         validation_data=(X_va, y_va),
-        epochs=50,
+        epochs=100,
         batch_size=64,
         class_weight=class_weight,
         callbacks=[tf.keras.callbacks.EarlyStopping(patience=8, restore_best_weights=True)],
