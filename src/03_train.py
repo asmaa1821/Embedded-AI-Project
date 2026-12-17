@@ -1,11 +1,5 @@
-"""Step 3: train baselines and a small neural network, then evaluate on the test set.
-
-Run:  python src/03_train.py   (after 02_prepare.py)
-Output:
-  models/methane_cnn.keras        the trained model (used in Phase 3 for quantization)
-  results/03_metrics.json         all scores, for the report's results table
-  results/03_training_curve.png   loss/accuracy over epochs
-"""
+# Step 3: train the two baselines and the small 1D CNN, and test them on the test set.
+# Output: models/methane_cnn.keras, results/03_metrics.json, results/03_training_curve.png
 import json
 
 import numpy as np
@@ -22,7 +16,7 @@ np.random.seed(config.SEED)
 
 
 def scores(y_true, y_pred):
-    """Accuracy, F1, false alarm rate and missed detection rate."""
+    # false alarm = clean air flagged as methane, missed = methane not flagged
     tn, fp, fn, tp = confusion_matrix(y_true, y_pred, labels=[0, 1]).ravel()
     return {
         "accuracy": round(float(accuracy_score(y_true, y_pred)), 4),
@@ -34,14 +28,14 @@ def scores(y_true, y_pred):
 
 
 def build_model(window, n_sensors):
-    """A deliberately tiny 1D CNN, small enough for a microcontroller."""
+    # I kept the model very small on purpose so it fits on the ESP32 (1,081 parameters)
     return tf.keras.Sequential([
         tf.keras.layers.Input(shape=(window, n_sensors)),
         tf.keras.layers.Conv1D(8, 3, activation="relu"),
         tf.keras.layers.Conv1D(16, 3, activation="relu"),
-        tf.keras.layers.GlobalAveragePooling1D(),
+        tf.keras.layers.GlobalAveragePooling1D(),   # one number per filter, keeps it small
         tf.keras.layers.Dense(16, activation="relu"),
-        tf.keras.layers.Dense(1, activation="sigmoid"),
+        tf.keras.layers.Dense(1, activation="sigmoid"),   # probability of methane
     ])
 
 
@@ -55,9 +49,9 @@ def main():
     X_te, y_te = d["X_test"], d["y_test"]
     results = {}
 
-    # --- Baselines (flattened windows) ---------------------------------------
+    # Baselines: they need flat input, so each window becomes 320 numbers
     flat = lambda X: X.reshape(len(X), -1)
-    print("Training baselines...")
+    print("Training the baselines...")
     lr = LogisticRegression(max_iter=2000).fit(flat(X_tr), y_tr)
     results["logistic_regression"] = scores(y_te, lr.predict(flat(X_te)))
 
@@ -65,15 +59,16 @@ def main():
     rf.fit(flat(X_tr), y_tr)
     results["random_forest"] = scores(y_te, rf.predict(flat(X_te)))
 
-    # --- Small 1D CNN ---------------------------------------------------------
+    # The CNN
     model = build_model(X_tr.shape[1], X_tr.shape[2])
     model.summary()
     model.compile(optimizer="adam", loss="binary_crossentropy", metrics=["accuracy"])
 
-    # Give the rarer class more weight so the model doesn't just predict the majority.
+    # The classes are not balanced, so I give the rarer class more weight
     pos = y_tr.mean()
     class_weight = {0: 0.5 / (1 - pos), 1: 0.5 / pos} if 0 < pos < 1 else None
 
+    # early stopping: stop when validation loss doesn't improve for 8 epochs, keep the best weights
     history = model.fit(
         X_tr, y_tr,
         validation_data=(X_va, y_va),
@@ -88,13 +83,11 @@ def main():
     results["cnn_float32"] = scores(y_te, y_pred)
     results["cnn_float32"]["parameters"] = int(model.count_params())
 
-    model_path = config.MODELS_DIR / "methane_cnn.keras"
-    model.save(model_path)
-
-    # --- Save results ---------------------------------------------------------
+    model.save(config.MODELS_DIR / "methane_cnn.keras")
     with open(config.RESULTS_DIR / "03_metrics.json", "w") as f:
         json.dump(results, f, indent=2)
 
+    # training curves (Figure 2 in the report)
     fig, ax = plt.subplots(1, 2, figsize=(11, 4))
     ax[0].plot(history.history["loss"], label="train")
     ax[0].plot(history.history["val_loss"], label="validation")
@@ -105,12 +98,10 @@ def main():
     plt.tight_layout()
     plt.savefig(config.RESULTS_DIR / "03_training_curve.png", dpi=120)
 
-    print("\nTest-set results:")
-    print(f"{'model':22s} {'acc':>7s} {'F1':>7s} {'false alarm':>12s} {'missed':>8s}")
+    print("\nTest results:")
     for name, r in results.items():
-        print(f"{name:22s} {r['accuracy']:7.3f} {r['f1']:7.3f} "
-              f"{r['false_alarm_rate']:12.3f} {r['missed_detection_rate']:8.3f}")
-    print(f"\nModel saved to {model_path} ({results['cnn_float32']['parameters']:,} parameters)")
+        print(f"{name:22s} acc {r['accuracy']:.3f}  F1 {r['f1']:.3f}  "
+              f"false alarms {r['false_alarm_rate']:.3f}  missed {r['missed_detection_rate']:.3f}")
 
 
 if __name__ == "__main__":

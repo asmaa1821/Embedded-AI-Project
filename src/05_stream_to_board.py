@@ -1,13 +1,6 @@
-"""Step 5: send the test windows to the ESP32 and measure on-board accuracy and speed.
-
-Run (board plugged in, sketch uploaded, Serial Monitor CLOSED):
-    python src/05_stream_to_board.py --list                 # show serial ports
-    python src/05_stream_to_board.py /dev/cu.usbserial-0001  # your port from --list
-    python src/05_stream_to_board.py PORT --limit 50          # quick test first
-
-Output:
-  results/05_board.json   on-board accuracy, F1, latency, RAM, agreement with the PC int8 model
-"""
+# Step 5: send the test windows to the ESP32 over USB and check its answers, speed and memory.
+# Usage: python src/05_stream_to_board.py PORT   (close the Serial Monitor first)
+#        python src/05_stream_to_board.py --list  shows the available ports
 import argparse
 import json
 import time
@@ -22,7 +15,7 @@ import config
 
 
 def pc_int8_probs(X):
-    """Run the same int8 model on the laptop, to check the board gives the same answers."""
+    # the same int8 model on the laptop, so I can check the board gives the same answers
     interp = tf.lite.Interpreter(model_path=str(config.MODELS_DIR / "methane_cnn_int8.tflite"))
     interp.allocate_tensors()
     inp, out = interp.get_input_details()[0], interp.get_output_details()[0]
@@ -38,8 +31,8 @@ def pc_int8_probs(X):
 
 
 def wait_for_ready(ser, timeout=15):
-    """Wait for the board's READY line. Opening the port usually restarts the ESP32;
-    if it doesn't, we ask for the status by sending '?' every second."""
+    # The board prints "READY ..." when it starts. If I missed it, I send '?'
+    # every second and the board prints it again.
     end = time.time() + timeout
     ser.timeout = 1
     while time.time() < end:
@@ -51,23 +44,21 @@ def wait_for_ready(ser, timeout=15):
             info = dict(kv.split("=") for kv in line.split()[1:])
             return {k: int(v) for k, v in info.items()}
         if line.startswith("ERROR"):
-            raise RuntimeError(f"Board reported: {line}")
+            raise RuntimeError(f"Board says: {line}")
     raise TimeoutError("No READY from the board. Is the sketch uploaded and the Serial Monitor closed?")
 
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("port", nargs="?", help="serial port, e.g. /dev/cu.usbserial-0001 or COM3")
-    ap.add_argument("--list", action="store_true", help="list serial ports and exit")
-    ap.add_argument("--limit", type=int, default=None, help="only send the first N test windows")
+    ap.add_argument("port", nargs="?", help="serial port, e.g. /dev/cu.usbmodem1101 or COM3")
+    ap.add_argument("--list", action="store_true", help="list the serial ports")
+    ap.add_argument("--limit", type=int, default=None, help="only send the first N windows (quick test)")
     ap.add_argument("--baud", type=int, default=115200)
     args = ap.parse_args()
 
     if args.list or not args.port:
         for p in serial.tools.list_ports.comports():
             print(f"{p.device:30s} {p.description}")
-        if not args.port:
-            print("\nRun again with the ESP32's port, e.g.  python src/05_stream_to_board.py /dev/cu.usbserial-0001")
         return
 
     d = np.load(config.PROCESSED_DIR / "windows.npz")
@@ -75,30 +66,32 @@ def main():
     if args.limit:
         X, y = X[:args.limit], y[:args.limit]
 
-    # The saved windows are normalized; send RAW values so the board does its own normalization.
+    # The saved windows are already normalized. I undo that and send the raw values,
+    # because the board should do its own normalization like it would with a real sensor.
     norm = json.loads((config.PROCESSED_DIR / "normalization.json").read_text())
     mean = np.array(norm["mean"], dtype=np.float32)
     std = np.array(norm["std"], dtype=np.float32)
-    X_raw = (X * std + mean).astype("<f4")
+    X_raw = (X * std + mean).astype("<f4")   # little-endian float32, like the ESP32
 
     with serial.Serial(args.port, args.baud, timeout=5) as ser:
         info = wait_for_ready(ser)
         ser.timeout = 5
-        print(f"Board ready: model {info['model_bytes'] / 1024:.2f} KB, "
-              f"tensor arena (RAM) {info['arena_used'] / 1024:.2f} KB")
+        print(f"board ready: model {info['model_bytes'] / 1024:.2f} KB, "
+              f"arena used {info['arena_used'] / 1024:.2f} KB")
 
         probs, times = [], []
         start = time.time()
         for i, w in enumerate(X_raw):
+            # message = 'W' + 320 floats (1280 bytes). The board answers "P,probability,microseconds"
             ser.write(b"W" + w.tobytes())
             line = ser.readline().decode(errors="ignore").strip()
             if not line.startswith("P,"):
-                raise RuntimeError(f"Unexpected reply for window {i}: {line!r}")
+                raise RuntimeError(f"unexpected answer for window {i}: {line!r}")
             _, p, us = line.split(",")
             probs.append(float(p))
             times.append(int(us))
             if (i + 1) % 100 == 0:
-                print(f"  {i + 1}/{len(X_raw)} windows sent")
+                print(f"{i + 1}/{len(X_raw)} windows sent")
 
     probs, times = np.array(probs), np.array(times)
     board_pred = (probs >= 0.5).astype(int)
@@ -119,9 +112,8 @@ def main():
     with open(config.RESULTS_DIR / "05_board.json", "w") as f:
         json.dump(result, f, indent=2)
 
-    print("\nOn-board results:")
     for k, v in result.items():
-        print(f"  {k:24s} {v}")
+        print(f"{k:24s} {v}")
 
 
 if __name__ == "__main__":
