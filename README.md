@@ -43,8 +43,6 @@ python src/05_stream_to_board.py PORT   # send the test windows to the board (Se
 - `firmware/methane_detector/`: runs the int8 model. Arduino IDE 2, ESP32 Arduino core 2.0.17, library TensorFlowLite_ESP32 1.0.0, board "ESP32S3 Dev Module".
 - `live-demo/firmware/mq2_alarm/`: the live demo. The MQ-2 output goes through a 2 x 10 kΩ voltage divider to GPIO 4, and the buzzer is on GPIO 5. This is a threshold alarm (60 mV above the clean-air level), not the neural network, because the MQ-2 is a different sensor from the dataset. Open the Serial Plotter at 115200 baud to watch it.
 
-## Folders
-
 ## Dataset
 
 J. Fonollosa, S. Sheik, R. Huerta and S. Marco, "Gas sensor array under dynamic gas mixtures," UCI Machine Learning Repository, 2015. doi:10.24432/C5WP4C
